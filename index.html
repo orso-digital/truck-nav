@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#14181f">
+<title>ניווט משאית</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;800&display=swap" rel="stylesheet">
+<link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet">
+<style>
+/* ===== צבעים ועיצוב – כאן משנים הכול ===== */
+:root{
+  --bg:#14181f;        /* רקע הכרטיסים */
+  --card:#1d232c;      /* כרטיס פנימי */
+  --ink:#f4f6f8;       /* טקסט */
+  --muted:#9aa5b1;     /* טקסט משני */
+  --accent:#ff8a00;    /* צבע ראשי (כתום משאית) */
+  --accent-ink:#1a1000;
+  --line:#2c3440;
+  --route:#ff8a00;     /* צבע קו המסלול */
+  --danger:#ff5a5a;
+  --radius:18px;
+}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:17px/1.45 Rubik,system-ui,sans-serif;overflow:hidden}
+#map{position:fixed;inset:0}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;border:0;border-radius:14px;min-height:52px;padding:0 18px;font-weight:700}
+button:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.btn{background:var(--accent);color:var(--accent-ink);font-size:19px}
+.ghost{background:var(--card);border:1px solid var(--line)}
+.hide{display:none!important}
+
+/* חיפוש למעלה */
+#top{position:fixed;top:0;inset-inline:0;padding:calc(env(safe-area-inset-top) + 10px) 12px 0;display:grid;gap:8px;z-index:5}
+.panel{background:var(--bg);border:1px solid var(--line);border-radius:var(--radius);padding:12px;box-shadow:0 10px 30px #0008}
+.row{display:flex;gap:8px;align-items:center}
+.field{flex:1;display:flex;align-items:center;gap:10px;background:var(--card);border-radius:14px;padding:0 14px;min-height:52px}
+.field b{color:var(--muted);font-weight:500;font-size:15px;flex:none;width:44px}
+.field input{flex:1;border:0;background:none;outline:none;font-size:18px;min-height:50px}
+.icon{width:52px;flex:none;padding:0;font-size:22px;display:grid;place-items:center}
+#sugg{list-style:none;margin:6px 0 0;padding:0;max-height:40vh;overflow:auto}
+#sugg li{padding:12px 14px;border-radius:12px;cursor:pointer}
+#sugg li:hover,#sugg li:focus{background:var(--card)}
+#sugg small{display:block;color:var(--muted)}
+
+/* תחתית: סיכום מסלול */
+#sheet{position:fixed;bottom:0;inset-inline:0;z-index:5;padding:0 12px calc(env(safe-area-inset-bottom) + 12px)}
+#sheet .panel{max-height:55vh;display:flex;flex-direction:column;gap:12px}
+.sum{display:flex;gap:18px;align-items:baseline}
+.sum strong{font-size:34px;font-weight:800;line-height:1}
+.sum span{color:var(--muted)}
+#steps{list-style:none;margin:0;padding:0;overflow:auto;border-top:1px solid var(--line)}
+#steps li{display:flex;gap:12px;padding:12px 4px;border-bottom:1px solid var(--line)}
+#steps .d{color:var(--muted);white-space:nowrap;margin-inline-start:auto}
+.truck{font-size:14px;color:var(--muted)}
+
+/* מצב נסיעה */
+#nav{position:fixed;top:0;inset-inline:0;z-index:6;padding:calc(env(safe-area-inset-top) + 10px) 12px 0}
+#nav .panel{background:var(--accent);color:var(--accent-ink);border:0;display:flex;gap:14px;align-items:center}
+#arrow{font-size:46px;line-height:1;width:56px;text-align:center;flex:none}
+#navDist{font-size:36px;font-weight:800;line-height:1}
+#navText{font-size:20px;font-weight:500}
+#navBar{position:fixed;bottom:0;inset-inline:0;z-index:6;padding:0 12px calc(env(safe-area-inset-bottom) + 12px)}
+#navBar .panel{display:flex;gap:10px;align-items:center}
+#navBar .grow{flex:1}
+
+/* הגדרות */
+#settings{position:fixed;inset:0;z-index:10;background:#000a;display:grid;place-items:end center;padding:12px}
+#settings .panel{width:min(520px,100%);max-height:90vh;overflow:auto;display:grid;gap:12px}
+#settings h2{margin:0;font-size:24px}
+#settings label{display:grid;gap:4px;font-size:15px;color:var(--muted)}
+#settings input{background:var(--card);border:1px solid var(--line);border-radius:12px;min-height:50px;padding:0 14px;font-size:18px;color:var(--ink)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 24px);z-index:20;background:#000d;padding:12px 18px;border-radius:12px;max-width:90vw}
+.maplibregl-ctrl-attrib{font-size:10px}
+</style>
+</head>
+<body>
+<div id="map"></div>
+
+<!-- חיפוש -->
+<div id="top">
+  <div class="panel">
+    <div class="row">
+      <div class="field"><b>מאיפה</b><input id="from" placeholder="המיקום שלי" autocomplete="off"></div>
+      <button class="ghost icon" id="gear" aria-label="הגדרות משאית">⚙️</button>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <div class="field"><b>לאן</b><input id="to" placeholder="כתובת או מקום" autocomplete="off"></div>
+    </div>
+    <ul id="sugg"></ul>
+  </div>
+</div>
+
+<!-- סיכום מסלול -->
+<div id="sheet" class="hide">
+  <div class="panel">
+    <div class="sum"><strong id="sumTime"></strong><span id="sumDist"></span></div>
+    <div class="truck" id="truckLine"></div>
+    <div class="row"><button class="btn" id="go" style="flex:1">יאללה, נוסעים</button><button class="ghost" id="clear">ביטול</button></div>
+    <ul id="steps"></ul>
+  </div>
+</div>
+
+<!-- מצב נסיעה -->
+<div id="nav" class="hide"><div class="panel"><div id="arrow">⬆</div><div><div id="navDist"></div><div id="navText"></div></div></div></div>
+<div id="navBar" class="hide"><div class="panel">
+  <div class="grow"><div id="navLeft" style="font-weight:700;font-size:20px"></div><div class="truck" id="navEta"></div></div>
+  <button class="ghost icon" id="mute" aria-label="קול">🔊</button>
+  <button class="ghost" id="stop" style="color:var(--danger)">סיום</button>
+</div></div>
+
+<!-- הגדרות -->
+<div id="settings" class="hide"><div class="panel">
+  <h2>המשאית שלי</h2>
+  <label>מפתח openrouteservice<input id="sKey" placeholder="הדבק כאן את המפתח" autocomplete="off"></label>
+  <div class="grid2">
+    <label>גובה (מטר)<input id="sH" type="number" step="0.05" inputmode="decimal"></label>
+    <label>רוחב (מטר)<input id="sW" type="number" step="0.05" inputmode="decimal"></label>
+    <label>אורך (מטר)<input id="sL" type="number" step="0.1" inputmode="decimal"></label>
+    <label>משקל כולל (טון)<input id="sT" type="number" step="0.5" inputmode="decimal"></label>
+    <label>עומס לסרן (טון)<input id="sA" type="number" step="0.5" inputmode="decimal"></label>
+  </div>
+  <div class="row"><button class="btn" id="save" style="flex:1">שמירה</button><button class="ghost" id="close">סגירה</button></div>
+</div></div>
+
+<div id="toast" class="hide"></div>
+
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script>
+{
+const API='https://api.heigit.org';
+const MAP_STYLE='https://tiles.openfreemap.org/styles/liberty';
+const DEF={key:'eyJvcmciOiI1YjNjZTM1OTc4NTExMTAwMDFjZjYyNDgiLCJpZCI6IjBmZTRjYmI4MGNjYzQ5MWQ4N2M5NTY4YjUxNTFiMWE4IiwiaCI6Im11cm11cjY0In0=',h:4,w:2.55,l:16.5,t:40,a:10}; // סמי־טריילר טיפוסי
+const $=id=>document.getElementById(id);
+const store={get(){try{return {...DEF,...JSON.parse(localStorage.getItem('truck')||'{}')}}catch{return {...DEF}}},set(v){try{localStorage.setItem('truck',JSON.stringify(v))}catch{}}};
+let cfg=store.get(); if(!cfg.key) cfg.key=DEF.key;
+let here=null,fromPt=null,toPt=null,active='to',route=null,steps=[],coords=[];
+let watch=null,muted=false,spoken={},offCount=0,lastIdx=0,me=null;
+
+function toast(t,ms=3500){const e=$('toast');e.textContent=t;e.classList.remove('hide');clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.add('hide'),ms)}
+
+/* ---- מפה ---- */
+maplibregl.setRTLTextPlugin('https://unpkg.com/@mapbox/mapbox-gl-rtl-text@0.2.3/mapbox-gl-rtl-text.min.js',true);
+const map=new maplibregl.Map({container:'map',style:MAP_STYLE,center:[34.85,31.9],zoom:8,attributionControl:{compact:true}});
+map.on('style.load',()=>{
+  for(const l of map.getStyle().layers){
+    if(l.type==='symbol'&&l.layout&&l.layout['text-field'])
+      map.setLayoutProperty(l.id,'text-field',['coalesce',['get','name:he'],['get','name']]);
+  }
+  map.addSource('route',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
+  map.addLayer({id:'route-casing',type:'line',source:'route',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':'#7a3c00','line-width':11}});
+  map.addLayer({id:'route',type:'line',source:'route',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':getComputedStyle(document.documentElement).getPropertyValue('--route').trim(),'line-width':7}});
+});
+const dest=new maplibregl.Marker({color:'#ff5a5a'});
+const meEl=document.createElement('div');
+meEl.style.cssText='width:22px;height:22px;border-radius:50%;background:#2f8cff;border:4px solid #fff;box-shadow:0 0 0 6px #2f8cff44';
+
+/* ---- מיקום ---- */
+function locate(){
+  if(!navigator.geolocation){toast('הטלפון לא מאפשר מיקום');return}
+  navigator.geolocation.getCurrentPosition(p=>{
+    here=[p.coords.longitude,p.coords.latitude];
+    if(!me) me=new maplibregl.Marker({element:meEl}).setLngLat(here).addTo(map); else me.setLngLat(here);
+    if(!route) map.flyTo({center:here,zoom:13});
+  },()=>toast('לא הצלחתי לקבל מיקום. אפשר להקליד כתובת ב"מאיפה"'),{enableHighAccuracy:true,timeout:15000});
+}
+locate();
+
+/* ---- חיפוש כתובות ---- */
+let tmr;
+function onType(e){
+  active=e.target.id; const q=e.target.value.trim();
+  if(active==='from'&&!q){fromPt=null}
+  clearTimeout(tmr); if(q.length<2){$('sugg').innerHTML='';return}
+  tmr=setTimeout(()=>search(q),400);
+}
+async function search(q){
+  if(!cfg.key){openSettings();toast('קודם מדביקים את המפתח בהגדרות');return}
+  const u=new URL(API+'/pelias/v1/search');
+  u.search=new URLSearchParams({api_key:cfg.key,text:q,'boundary.country':'IL',lang:'he',size:'6',...(here?{'focus.point.lon':here[0],'focus.point.lat':here[1]}:{})});
+  try{
+    const r=await fetch(u.toString()); if(!r.ok) throw r.status;
+    const j=await r.json(); const ul=$('sugg'); ul.innerHTML='';
+    for(const f of j.features||[]){
+      const li=document.createElement('li'); li.tabIndex=0;
+      const t=document.createElement('div'); t.textContent=f.properties.name;
+      const s=document.createElement('small'); s.textContent=[f.properties.street,f.properties.locality||f.properties.region].filter(Boolean).join(', ');
+      li.append(t,s); li.onclick=()=>pick(f); li.onkeydown=e=>{if(e.key==='Enter')pick(f)};
+      ul.append(li);
+    }
+    if(!ul.children.length) ul.innerHTML='<li>לא נמצא. נסה לכתוב אחרת</li>';
+  }catch(e){toast('החיפוש נכשל ('+e+'). בדוק את המפתח')}
+}
+function pick(f){
+  const pt=f.geometry.coordinates;
+  $(active).value=f.properties.label||f.properties.name; $('sugg').innerHTML='';
+  if(active==='from') fromPt=pt; else {toPt=pt; dest.setLngLat(pt).addTo(map)}
+  document.activeElement.blur();
+  if(toPt) calc();
+}
+
+/* ---- חישוב מסלול למשאית ---- */
+async function calc(start){
+  const a=start||fromPt||here;
+  if(!a){toast('צריך מיקום או כתובת ב"מאיפה"');return}
+  if(!cfg.key){openSettings();return}
+  toast('מחשב מסלול למשאית…',20000);
+  const body={coordinates:[a,toPt],language:'he',instructions:true,units:'m',
+    options:{vehicle_type:'hgv',profile_params:{restrictions:{height:+cfg.h,width:+cfg.w,length:+cfg.l,weight:+cfg.t,axleload:+cfg.a}}}};
+  try{
+    const r=await fetch(API+'/openrouteservice/v2/directions/driving-hgv/geojson',{method:'POST',headers:{'authorization':cfg.key,'content-type':'application/json'},body:JSON.stringify(body)});
+    const j=await r.json();
+    if(!r.ok) throw (j.error&&j.error.message)||r.status;
+    route=j.features[0]; coords=route.geometry.coordinates;
+    steps=route.properties.segments.flatMap(s=>s.steps);
+    map.getSource('route').setData(j);
+    $('toast').classList.add('hide');
+    if(!start) showSummary();
+    return true;
+  }catch(e){toast('לא נמצא מסלול: '+e,6000)}
+}
+const km=m=>m>=1000?(m/1000).toFixed(m<10000?1:0)+' ק"מ':Math.round(m/10)*10+' מ\'';
+const hm=s=>{const h=Math.floor(s/3600),m=Math.round(s%3600/60);return h?`${h}:${String(m).padStart(2,'0')} ש'`:`${m} דק'`};
+function showSummary(){
+  const s=route.properties.summary;
+  $('sumTime').textContent=hm(s.duration); $('sumDist').textContent=km(s.distance);
+  $('truckLine').textContent=`מותאם למשאית: גובה ${cfg.h} · רוחב ${cfg.w} · אורך ${cfg.l} · ${cfg.t} טון`;
+  $('steps').innerHTML='';
+  for(const st of steps){
+    const li=document.createElement('li'); const ar=document.createElement('span'); ar.textContent=ARROW[st.type]||'⬆';
+    const tx=document.createElement('span'); tx.textContent=st.instruction;
+    const d=document.createElement('span'); d.className='d'; d.textContent=st.distance?km(st.distance):'';
+    li.append(ar,tx,d); $('steps').append(li);
+  }
+  $('sheet').classList.remove('hide');
+  const b=new maplibregl.LngLatBounds(); coords.forEach(c=>b.extend(c));
+  map.fitBounds(b,{padding:{top:190,bottom:window.innerHeight*0.45,left:40,right:40}});
+}
+// סוגי פניות של openrouteservice → חץ
+// 0 שמאלה, 1 ימינה, 2 חדה שמאלה, 3 חדה ימינה, 4 קלה שמאלה, 5 קלה ימינה, 6 ישר, 7-8 כיכר, 9 פרסה, 10 יעד, 11 יציאה, 12-13 שמור שמאל/ימין
+const ARROW={0:'⬅',1:'➡',2:'⬅',3:'➡',4:'⬉',5:'⬈',6:'⬆',7:'🔄',8:'🔄',9:'↩',10:'🏁',11:'⬆',12:'⬉',13:'⬈'};
+
+/* ---- מצב נסיעה ---- */
+function dist(a,b){const R=6371000,t=Math.PI/180,dl=(b[1]-a[1])*t,dg=(b[0]-a[0])*t,x=Math.sin(dl/2)**2+Math.cos(a[1]*t)*Math.cos(b[1]*t)*Math.sin(dg/2)**2;return 2*R*Math.asin(Math.sqrt(x))}
+function say(t){if(muted||!('speechSynthesis' in window))return;try{const u=new SpeechSynthesisUtterance(t);u.lang='he-IL';speechSynthesis.cancel();speechSynthesis.speak(u)}catch{}}
+function startNav(){
+  if(!navigator.geolocation){toast('אין גישה למיקום');return}
+  $('sheet').classList.add('hide');$('top').classList.add('hide');
+  $('nav').classList.remove('hide');$('navBar').classList.remove('hide');
+  spoken={};lastIdx=0;offCount=0;
+  try{navigator.wakeLock&&navigator.wakeLock.request('screen')}catch{}
+  say(steps[0]?steps[0].instruction:'יוצאים לדרך');
+  watch=navigator.geolocation.watchPosition(onPos,()=>toast('אין אות GPS'),{enableHighAccuracy:true,maximumAge:1000});
+}
+function stopNav(){
+  if(watch!==null)navigator.geolocation.clearWatch(watch); watch=null;
+  $('nav').classList.add('hide');$('navBar').classList.add('hide');$('top').classList.remove('hide');
+  if(route)$('sheet').classList.remove('hide');
+  map.easeTo({pitch:0,bearing:0});
+}
+let recalcBusy=false;
+async function onPos(p){
+  here=[p.coords.longitude,p.coords.latitude];
+  if(!me) me=new maplibregl.Marker({element:meEl}).addTo(map); me.setLngLat(here);
+  // הנקודה הקרובה ביותר על המסלול (מחפשים קדימה מהמקום האחרון)
+  let best=1e12,idx=lastIdx;
+  for(let i=Math.max(0,lastIdx-5);i<Math.min(coords.length,lastIdx+400);i++){const d=dist(here,coords[i]);if(d<best){best=d;idx=i}}
+  lastIdx=idx;
+  if(best>70){ if(++offCount>=3&&!recalcBusy){recalcBusy=true;say('מחשב מסלול חדש');if(await calc(here)){lastIdx=0;spoken={}}offCount=0;recalcBusy=false} }
+  else offCount=0;
+  // השלב הבא
+  let n=steps.findIndex(s=>s.way_points[0]>idx); if(n<0)n=steps.length-1;
+  const st=steps[n], to=dist(here,coords[st.way_points[0]]);
+  $('arrow').textContent=ARROW[st.type]||'⬆'; $('navDist').textContent=km(to); $('navText').textContent=st.instruction;
+  if(to<400&&!spoken[n+'a']){spoken[n+'a']=1;say('בעוד '+km(to).replace('מ\'','מטר').replace('ק"מ','קילומטר')+', '+st.instruction)}
+  if(to<60&&!spoken[n+'b']){spoken[n+'b']=1;say(st.instruction)}
+  // נשאר לנסוע
+  let left=to; for(let i=n;i<steps.length;i++) left+=steps[i].distance||0;
+  const total=route.properties.summary, ratio=Math.min(1,left/total.distance);
+  $('navLeft').textContent=km(left)+' נותרו';
+  const eta=new Date(Date.now()+total.duration*ratio*1000);
+  $('navEta').textContent='הגעה ב־'+eta.toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'});
+  if(st.type===10&&to<30){say('הגעת ליעד');stopNav();return}
+  const nxt=coords[Math.min(idx+3,coords.length-1)];
+  const brg=Math.atan2(nxt[0]-here[0],nxt[1]-here[1])*180/Math.PI;
+  map.easeTo({center:here,zoom:17,pitch:55,bearing:brg,duration:900,padding:{top:120,bottom:160}});
+}
+
+/* ---- הגדרות ---- */
+function openSettings(){$('sKey').value=cfg.key;$('sH').value=cfg.h;$('sW').value=cfg.w;$('sL').value=cfg.l;$('sT').value=cfg.t;$('sA').value=cfg.a;$('settings').classList.remove('hide')}
+$('save').onclick=()=>{cfg={key:$('sKey').value.trim()||DEF.key,h:$('sH').value||DEF.h,w:$('sW').value||DEF.w,l:$('sL').value||DEF.l,t:$('sT').value||DEF.t,a:$('sA').value||DEF.a};store.set(cfg);$('settings').classList.add('hide');toast('נשמר');if(toPt)calc()};
+$('close').onclick=()=>$('settings').classList.add('hide');
+$('gear').onclick=openSettings;
+$('from').oninput=onType; $('to').oninput=onType;
+$('from').onfocus=()=>active='from'; $('to').onfocus=()=>active='to';
+$('go').onclick=startNav; $('stop').onclick=stopNav;
+$('mute').onclick=()=>{muted=!muted;$('mute').textContent=muted?'🔇':'🔊'};
+$('clear').onclick=()=>{route=null;toPt=null;$('to').value='';dest.remove();$('sheet').classList.add('hide');map.getSource('route').setData({type:'FeatureCollection',features:[]})};
+if(!cfg.key) setTimeout(openSettings,600);
+}
+</script>
+</body>
+</html>
