@@ -96,7 +96,8 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--route);outline-
 .navActions{display:flex;gap:8px;align-items:center;margin-top:12px}
 
 /* משאית (מצב נסיעה) */
-.truck{width:64px;height:84px;pointer-events:none}
+.truck{display:block;width:64px;height:84px;pointer-events:none}
+#map .maplibregl-marker{direction:ltr}
 /* נקודת מיקום (מצב תכנון) */
 .dot{width:20px;height:20px;border-radius:50%;background:var(--route);border:4px solid #fff;box-shadow:0 0 0 8px rgba(47,123,255,.2),0 3px 10px rgba(0,0,0,.25)}
 
@@ -247,8 +248,9 @@ function truckSVG(){return `<svg class="truck" viewBox="50 196 80 146"><defs><li
 function showMe(){
   if(!me){const el=document.createElement('div');me=new maplibregl.Marker({element:el,anchor:driving?'bottom':'center'}).setLngLat(here).addTo(map)}
   const el=me.getElement();
-  if(driving){if(!el.querySelector('.truck')){el.className='';el.innerHTML=truckSVG()}}
-  else if(!el.classList.contains('dot')){el.innerHTML='';el.className='dot'}
+  // חשוב: לא למחוק את המחלקות של המפה (maplibregl-marker), אחרת המשאית זזה הצידה
+  if(driving){if(!el.querySelector('.truck')){el.classList.remove('dot');el.innerHTML=truckSVG()}}
+  else if(!el.classList.contains('dot')){el.innerHTML='';el.classList.add('dot')}
   me.setLngLat(here);
 }
 
